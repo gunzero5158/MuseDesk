@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>创作港 · CreatePort — AI 创作与 API 测试</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header>
+  <div class="brand"><h1>创作港 · CreatePort</h1><small id="version"></small></div>
+  <div class="hdr-right">
+    <select id="language" aria-label="界面语言" title="界面语言">
+      <option value="auto">自动</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="ja">日本語</option><option value="en">English</option>
+    </select>
+    <a class="apiLink" href="https://apimax.io/" rel="noopener noreferrer" target="_blank">ApiMax ↗</a><button id="drive">Google Drive ↓</button><button id="manage">管理接口</button>
+    <button id="noticeBell" popovertarget="notices" aria-label="消息中心">
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21a3 3 0 0 0 4 0"/></svg>消息<span id="noticeCount" hidden></span>
+    </button>
+    <span id="connBadge" class="badge">未配置</span>
+    <button class="ghost" id="btnSettings">默认视频接口</button>
+  </div>
+</header>
+<aside id="notices" popover aria-label="消息中心">
+ <div class="bar"><b>消息中心</b><small>最近 30 条写作提示</small><button popovertarget="notices" popovertargetaction="hide" aria-label="关闭消息">×</button></div>
+ <div id="noticeList"></div>
+ <small id="noticeState"></small>
+</aside>
+
+<nav><button data-tab="text">小说创作</button><button data-tab="article">公众号写作</button><button data-tab="image">图片生成</button><button data-tab="video">视频生成</button></nav>
+<main hidden id="video">
+  <!-- 左：参数表单 -->
+  <section class="panel" id="formPanel">
+    <div class="row">
+      <label>视频接口</label><select id="route"></select><label>模型</label>
+      <select id="model"></select>
+      <div class="hint" id="modelHint"></div>
+    </div>
+
+    <div class="row">
+      <label>生成模式</label>
+      <div class="seg" id="modeSeg">
+        <button data-mode="t2v" class="on">文生视频</button>
+        <button data-mode="i2v">首帧图生视频</button>
+        <button data-mode="flf">首尾帧</button>
+        <button data-mode="ref">多模态参考</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <label>提示词 <span class="muted" id="promptCount">0 字</span></label>
+      <textarea id="prompt" rows="6" placeholder="描述你想要的画面、主体动作、镜头运动、风格……&#10;参考素材可在提示词里用 [图片1]、[视频1]、[音频1] 指代；多镜头可写 [0-4s]: 远景… [4-8s]: 推近…"></textarea>
+    </div>
+
+    <!-- 素材 -->
+    <div class="row" id="mediaRow" hidden>
+      <label>素材 <span class="muted" id="mediaLimit"></span></label>
+      <div id="frameBox" class="frame-box" hidden>
+        <div class="slot" data-role="first_frame"><div class="slot-title">首帧</div></div>
+        <div class="slot" data-role="last_frame" id="lastSlot"><div class="slot-title">尾帧</div></div>
+      </div>
+      <div id="refBox" hidden>
+        <div class="media-list" id="mediaList"></div>
+        <div class="add-media">
+          <select id="addKind">
+            <option value="image">图片</option>
+            <option value="video">视频（仅 URL）</option>
+            <option value="audio">音频</option>
+          </select>
+          <input id="addUrl" placeholder="粘贴 http(s) 链接，或点右侧按钮选本地文件" />
+          <button class="ghost" id="btnAddUrl">添加链接</button>
+          <button class="ghost" id="btnAddFile">本地文件</button>
+          <input type="file" id="fileInput" hidden multiple />
+        </div>
+      </div>
+      <div class="hint">本地文件会转成 base64 随请求发送（单个图片 ≤ 10MB，音频 ≤ 15MB，请求总量 ≤ 64MB）；参考视频接口只接受公网 URL。</div>
+    </div>
+
+    <div class="grid">
+      <div class="row">
+        <label>画面比例</label>
+        <select id="ratio"></select>
+      </div>
+      <div class="row">
+        <label>分辨率</label>
+        <select id="resolution"></select>
+      </div>
+      <div class="row">
+        <label>时长（秒）</label>
+        <div class="inline">
+          <input type="number" id="duration" min="4" max="15" value="5" />
+          <label class="chk"><input type="checkbox" id="autoDuration" /> 自动</label>
+        </div>
+      </div>
+      <div class="row">
+        <label>随机种子</label>
+        <div class="inline">
+          <input type="number" id="seed" placeholder="留空=随机" />
+          <button class="ghost small" id="btnDice" title="随机生成">🎲</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="checks">
+      <label class="chk"><input type="checkbox" id="generateAudio" checked /> 生成同步音频（有声）</label>
+      <label class="chk"><input type="checkbox" id="watermark" /> 水印</label>
+      <label class="chk"><input type="checkbox" id="returnLastFrame" /> 返回尾帧图（便于续接下一段）</label>
+      <label class="chk"><input type="checkbox" id="cameraFixed" /> 固定镜头</label>
+    </div>
+
+    <details>
+      <summary>高级：额外参数（JSON，原样合并进请求体）</summary>
+      <textarea id="extra" rows="4" placeholder='例如 {"service_tier": "flex"}'></textarea>
+      <label class="chk"><input type="checkbox" id="batchToggle" /> 批量：同一参数连续提交</label>
+      <input type="number" id="batchN" min="1" max="10" value="2" style="width:80px" />
+      <span class="muted">条</span>
+      <div class="hint">每条都会单独计费。</div>
+    </details>
+
+    <div class="actions">
+      <button id="btnPreview" class="ghost">查看请求体</button>
+      <button id="btnSubmit" class="primary">🚀 生成视频</button>
+    </div>
+    <pre id="previewBox" hidden></pre>
+  </section>
+
+  <!-- 右：任务列表 -->
+  <section class="panel" id="taskPanel">
+    <div class="task-head">
+      <h2>任务</h2>
+      <div class="inline">
+        <select id="statusFilter">
+          <option value="">全部</option>
+          <option value="queued">排队中</option>
+          <option value="running">生成中</option>
+          <option value="downloading">转存中</option>
+          <option value="succeeded">已完成</option>
+          <option value="failed">失败</option>
+        </select>
+        <button class="ghost small" id="btnReload">刷新</button>
+      </div>
+    </div>
+    <div id="taskList" class="task-list"></div>
+    <div class="pager">
+      <button class="ghost small" id="btnPrev">上一页</button>
+      <span id="pageInfo" class="muted"></span>
+      <button class="ghost small" id="btnNext">下一页</button>
+    </div>
+  </section>
+</main>
+
+<!-- 设置 -->
+<dialog id="dlgSettings">
+  <form method="dialog" class="dlg">
+    <h3>中转站设置</h3>
+    <div class="row">
+      <label>接口格式</label>
+      <select id="sProtocol">
+        <option value="ark">火山方舟格式（/contents/generations/tasks）</option>
+        <option value="openai">OpenAI Videos 格式（/v1/videos）</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>Base URL</label>
+      <input id="sBase" placeholder="https://apimax.io/v1" />
+      <div class="hint">填到 <code>/api/v3</code>（方舟格式）或 <code>/v1</code>（OpenAI 格式）这一级即可，以中转站文档为准。实际请求地址：<code id="sEffective"></code></div>
+    </div>
+    <div class="row">
+      <label>API Key</label>
+      <input id="sKey" type="password" autocomplete="off" placeholder="留空表示不修改" />
+      <div class="hint">当前：<span id="sKeyMasked">未设置</span>。Key 只保存在服务器端，不会下发到浏览器。</div>
+    </div>
+    <div class="row">
+      <label>自定义模型 ID（每行一个，可选）</label>
+      <textarea id="sModels" rows="3" placeholder="中转站如果用了别名（如 seedance-2.0），填在这里"></textarea>
+    </div>
+    <div id="testResult" class="hint"></div>
+    <div class="actions">
+      <button value="cancel" class="ghost">关闭</button>
+      <button id="btnTest" class="ghost" type="button">测试连接</button>
+      <button id="btnSaveSettings" class="primary" type="button">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 登录 -->
+<dialog id="dlgLogin">
+  <form class="dlg" id="loginForm">
+    <h3>请输入访问密码</h3>
+    <input id="loginPwd" type="password" autofocus />
+    <div id="loginErr" class="err"></div>
+    <div class="actions"><button class="primary">登录</button></div>
+  </form>
+</dialog>
+
+<!-- 详情 -->
+<dialog id="dlgDetail">
+  <form method="dialog" class="dlg wide">
+    <h3>任务详情</h3>
+    <pre id="detailBox"></pre>
+    <div class="actions">
+      <button id="btnReuse" class="ghost" type="button">用这组参数再来一次</button>
+      <button value="cancel" class="primary">关闭</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast"></div>
+<main id="writing">
+<section class="panel">
+<div class="bar"><h2>对话列表</h2><button id="fresh">＋ 新对话</button></div>
+<div id="threads" aria-label="历史对话"></div>
+<div class="bar"><button id="assign">归入当前作品</button><button id="forget">删除对话</button></div>
+</section><section class="panel"><h2>小说创作</h2><select id="writer" aria-label="写作模型"></select>
+<div id="dialogue" aria-live="polite"></div>
+<div class="bar novelBar"><select aria-label="随消息发送的小说资料" id="novelMode">
+<option value="off">不引用作品</option><option value="recent">设定 + 正文末尾 12,000 字</option>
+<option value="chapter">设定 + 正文当前章</option><option value="selection">设定 + 指定章节</option><option value="full">设定 + 全书正文</option><option value="notes">仅小说设定</option></select>
+<button id="pickRefs" hidden>选择章节</button><button id="inspectNovel">小说设定</button></div><small id="novelHint" hidden></small>
+<div id="attachments"></div><input type="file" id="files" multiple hidden accept=".txt,.md,.csv,.json,.markdown"><textarea id="message" rows="3" placeholder="聊聊想法，或说说想写什么…"></textarea>
+<div class="bar"><button id="pickText">＋ 附件</button><button class="primary" id="send">发送</button></div>
+<small>Enter 发送，Shift + Enter 换行。</small>
+</section>
+<section class="panel" id="paper">
+<div class="bar"><h2>小说正文</h2><button id="blank">＋ 新小说</button></div>
+<div class="line"><select id="library" aria-label="已保存作品"></select><button id="discard">删除作品</button></div>
+<div class="bar toolBar"><button id="previewWX">公众号预览</button><button id="previewCards">小红书切图</button><button id="undoInsert" hidden>撤销追加</button></div><input id="subject" placeholder="作品标题" aria-label="作品标题">
+<textarea id="manuscript" placeholder="在这里直接写作，或从对话中加入喜欢的段落。"></textarea>
+<div class="bar"><small id="savedState"></small><button id="copyDoc">另存为</button><button id="commit" class="primary">保存作品</button></div>
+<div class="bar" id="exports"><button id="moveDoc">移到公众号</button><a id="downloadDoc">下载 TXT</a><button id="cloudDoc">存入 Drive</button></div>
+</section></main>
+<main id="desk" hidden>
+<section class="panel compose">
+<h2 id="heading">写作</h2>
+<label>接口与模型<select id="choice"></select></label>
+<label>创作要求<textarea id="draft" rows="10"></textarea></label>
+<div class="bar"><button id="import">导入文本</button><small id="count"></small><button class="primary" id="run">开始写作</button></div>
+</section>
+<section class="panel"><div class="bar"><h2>我的作品</h2><small>自动保存至服务器</small></div>
+<div id="works"></div><button hidden id="more">加载更多</button></section>
+</main>
+<dialog id="sourcePicker" class="workspaceDialog">
+ <div class="bar"><h2>选择素材对话</h2><button id="sourceCancel">取消</button></div>
+ <p>仅收录勾选范围内的消息和附件，自动跳过已排除的内容。原对话保持不变。</p>
+ <div class="bar"><input id="sourceSearch" type="search" placeholder="搜索对话或小说名称"><select id="sourceFilter" aria-label="素材来源"><option value="local">本书及未归档</option><option value="all">全部小说</option><option value="picked">已选择</option></select></div>
+ <div id="sourceRows"></div>
+ <div class="bar"><small id="sourceStats" role="status"></small><button id="sourceConfirm" class="primary">确认选择</button></div>
+</dialog>
+<template id="organizeTools">
+<div id="writingModes" role="group" aria-label="写作模式">
+ <button id="organizeToggle" aria-pressed="false" aria-controls="organizePanel" title="切换整理入稿模式"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h12v14H8zM4 7v14h12M11 8h6M11 12h4"/></svg>整理入稿</button>
+ <button id="continueToggle" aria-pressed="false" aria-controls="organizePanel" title="切换智能续写模式"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4M13 21h8"/></svg>智能续写</button>
+</div>
+<div id="organizePanel" hidden>
+ <div class="bar"><strong id="skillTitle">整理入稿 · 仅本次</strong><button id="organizeExample">填入示例</button></div>
+ <div id="continueOptions" hidden>
+ <div id="continueAnchor"><strong id="anchorTitle"></strong><span id="anchorLine"></span></div>
+ <label>参考正文<select id="continueScope">
+ <option value="recent">正文末尾 12,000 字</option><option value="latest">最新一章</option>
+ <option value="chapter">当前章</option><option value="selection">已指定章节</option>
+ <option value="custom">自选连续章节</option><option value="full">全书正文</option>
+ <option value="notes">仅设定与接续点</option></select></label>
+ <div class="bar"><select id="continueAt" aria-label="续写位置"><option value="全书末尾">全书末尾</option><option value="章末">当前章末</option><option value="光标">光标处插入</option><option value="下一章">书末新建下一章</option></select>
+ <select id="continueStyle" aria-label="续写方式"><option value="自由发挥">自由发挥</option><option value="遵循大纲">遵循大纲</option><option value="指定剧情">指定剧情</option></select></div>
+ <div class="bar"><label>约 <input id="continueLength" type="number" list="lengthPresets" value="1000" min="50" max="20000"> 字</label>
+ <datalist id="lengthPresets"><option value="500"><option value="1000"><option value="2000"><option value="3000"></datalist>
+ <select id="continueCount" aria-label="版本数量"><option value="1">1 个版本</option><option value="2">2 个版本</option><option value="3">3 个版本</option></select>
+ <label><input type="checkbox" id="continueDirect">直接写入</label></div>
+ <div id="moreModels"></div>
+</div>
+<div class="bar"><label><input type="checkbox" id="includeCurrent" checked> 当前对话</label><button id="pickSources">＋ 添加其他对话</button></div>
+ <div id="sourceSummary" hidden></div>
+ <div class="bounds" id="currentRange"><span>范围</span><select id="fromChat" aria-label="起始消息"></select>至<select id="toChat" aria-label="结束消息"></select></div>
+ <div id="placements" role="group" aria-label="入稿方式">
+  <button data-place="add" aria-pressed="true">新增章节</button>
+  <button data-place="update" aria-pressed="false">更新已有章节</button>
+  <button data-place="insert" aria-pressed="false">插入新章节</button>
+ </div>
+ <label id="insertRow" hidden>插在<select id="insertBefore" aria-label="插入位置"></select>之前</label>
+ <div class="bounds"><span id="rangeLabel">正文</span><select id="fromPart" aria-label="起始章节"></select>至<select id="toPart" aria-label="结束章节"></select></div>
+ <label id="autoDraftLabel"><input type="checkbox" id="autoDraft"><span id="draftAction"></span></label>
+ <small id="organizeInfo"></small>
+</div>
+<div id="organizeResult" hidden class="bar"><small></small><button id="undoOrganize">撤销整理</button></div>
+</template>
+<dialog id="historyDialog" aria-labelledby="historyTitle">
+ <div class="bar historyTop"><h2 id="historyTitle">入稿历史</h2><small id="historyWork"></small><button id="historyClose" aria-label="关闭历史">关闭</button></div>
+ <div class="historyBody">
+  <aside>
+   <div class="historyTabs"><button id="historyDrafts">整理稿</button><button id="historyVersions">保存版本</button></div>
+   <input type="search" id="historyFilter" aria-label="筛选历史" placeholder="搜索章名、对话或正文">
+   <div id="historyItems"></div>
+  </aside>
+  <div id="historyEmpty" role="status"></div>
+  <div id="historyDetail" hidden>
+   <div id="historyMeta"></div>
+   <div id="historyActions">
+    <div class="historyTabs"><button data-write="replace">替换原章节</button><button data-write="append">追加到章末</button><button data-write="insert">插入为新章</button></div>
+    <div class="historyRange"><span id="historyWhere">目标</span><select id="historyStart" aria-label="目标章节"></select><span id="historyTo">至</span><select id="historyEnd" aria-label="结束章节"></select></div>
+    <input id="historyName" maxlength="140" aria-label="新章名" placeholder="输入新章节标题" hidden>
+   </div>
+   <div class="comparison">
+    <section><b id="beforeCount"></b><div id="historyBefore" tabindex="0"></div></section>
+    <section><b id="afterCount"></b><div id="historyAfter" tabindex="0"></div></section>
+   </div>
+   <div class="bar"><small id="historyHint"></small><button class="primary" id="historyApply">写入草稿</button></div>
+  </div>
+ </div>
+</dialog>
+<template id="chapterTools">
+<section class="panel" id="chapterShelf" aria-label="章节目录">
+ <div class="bar"><h2>章节目录</h2><button id="chapterNew">＋ 新章</button></div>
+ <input id="chapterSearch" type="search" aria-label="搜索章节" placeholder="搜索章名或正文">
+ <div id="chapterList" aria-label="章节列表"></div>
+ <div class="bar"><small>拖动整章排序</small><button id="chapterMove">移动章节</button></div>
+</section>
+<div id="chapterNav">
+ <button id="chapterIndex" title="定位到章节目录">目录</button>
+ <button id="chapterPrev" aria-label="上一章" title="上一章">‹</button>
+ <strong id="chapterLabel"></strong>
+ <button id="chapterNext" aria-label="下一章" title="下一章">›</button>
+ <button id="chapterFull">全文</button>
+ <button id="chapterEdit">改名</button>
+ <button id="chapterSplit" title="从正文光标处开始新章">分章</button>
+</div>
+</template>
+<dialog class="workspaceDialog" id="replyChapter">
+ <div class="bar"><h2>插入并顺延</h2><button id="cancelReplyChapter">取消</button></div>
+ <label>插入位置<select id="replySlot"></select></label>
+ <label>新章标题（不含章号）<input id="replyTitle" maxlength="110"></label>
+ <label>本次入稿内容<textarea id="replyText" rows="8"></textarea></label>
+ <p id="replyShift"></p>
+ <div class="bar"><small>只更新草稿，原对话不变</small><button class="primary" id="applyReplyChapter">确认插入并顺延</button></div>
+</dialog>
+<dialog class="workspaceDialog" id="moveChapterDialog">
+ <div class="bar"><h2>移动章节</h2><button id="closeMove">取消</button></div>
+ <label>移动整章<select id="moveFrom"></select></label>
+ <label>移到第几位<select id="moveTo"></select></label>
+ <label><input type="checkbox" id="moveNumber" checked> 顺排移动范围内的章号</label>
+ <p id="moveSummary"></p>
+ <div class="bar"><small>正文随章节一起移动，保存前可撤销。</small><button class="primary" id="applyMove">确认移动</button></div>
+</dialog>
+<dialog class="workspaceDialog" id="chapterModal">
+ <form id="chapterForm">
+  <h2 id="chapterAction"></h2>
+  <label>章节标题<input id="chapterName" required maxlength="140" autocomplete="off" placeholder="例如 第三章 重逢"></label>
+  <p id="chapterHelp"></p>
+  <div class="bar"><button id="chapterCancel" type="button">取消</button><button class="primary">确认</button></div>
+ </form>
+</dialog>
+<dialog id="refDialog" class="workspaceDialog" aria-labelledby="refHeading">
+ <div class="bar"><h2 id="refHeading">指定参考章节</h2><button id="refCancel">取消</button></div>
+ <p>可多选，按正文顺序引用最新草稿，包含未保存的修改。当前对话历史单独发送。</p>
+ <div class="bar"><input type="search" id="refQuery" placeholder="搜索章名或正文" aria-label="搜索参考章节"><button id="refClear">清空选择</button></div>
+ <div id="refList"></div>
+ <div class="bar"><small id="refSummary" role="status"></small><button id="refApply" class="primary">确认引用</button></div>
+</dialog>
+<dialog id="storyPanel" class="workspaceDialog">
+<div class="bar"><h2>小说设定与前情</h2><button id="storyDone">完成</button></div>
+<p>随作品手动保存。选择引用范围后，每次发送都会读取最新稿件，包括未保存的修改。</p>
+<label>已确认的事实、设定及写作约束<textarea id="storyNotes" rows="11" placeholder="人物与关系、谁知道哪些秘密、世界规则、时间线、物件去向、悬而未决的伏笔、叙事视角…"></textarea></label>
+<div class="bar"><button id="storyTemplate">插入设定提纲</button><button id="checkStory">准备一致性检查</button></div>
+<small>检查会将问题填入对话框，由你点击发送。长篇建议定期把已确认的剧情进展补进设定。</small>
+</dialog>
+<dialog id="publisher" class="workspaceDialog">
+<div class="bar"><h2 id="pubHeading"></h2><button id="pubClose">返回编辑</button></div>
+<div class="bar pubTools">
+<select id="palette" aria-label="排版主题"><option value="jade">松石绿</option><option value="ink">靛蓝</option><option value="clay">暖陶</option></select>
+<select id="density" aria-label="字号"><option value="0">标准字号</option><option value="-1">紧凑</option><option value="1">大字</option></select>
+<label><input id="withTitle" type="checkbox"> 加入标题</label>
+<button id="wxCopy" class="primary">复制带格式正文</button>
+<button id="zipCards" class="primary">下载全部 PNG</button>
+</div>
+<div id="wxFormat" class="bar" hidden>
+<label><input type="checkbox" id="wxStructure" checked> 识别标题与列表</label>
+<label><input type="checkbox" id="wxEmphasis" checked> 突出重点与引用</label>
+<select id="wxLength" aria-label="长段落拆分"><option value="88">按句分段 · 标准</option><option value="52">按句分段 · 短段</option><option value="0">保留原段长</option></select>
+<button id="wxApply">应用到草稿</button>
+</div>
+<p id="pubInfo" role="status"></p>
+<div id="pubStage"><div id="wechat"></div><div id="cards"></div></div>
+</dialog>
+<dialog id="manager"><form id="newProfile">
+<div class="bar"><h2>管理接口</h2><button type="button" id="close">关闭</button></div>
+<div class="apiIntro"><span>连接文本、图片或视频模型，用 API Key 读取模型并测试连接。</span><a class="apiLink" href="https://apimax.io/docs" rel="noopener noreferrer" target="_blank">ApiMax 接入指南 ↗</a></div>
+<div id="saved"></div>
+<div class="bar"><select name="kind" aria-label="场景"><option value="text">文本（小说和公众号）</option><option value="image">图片</option><option value="video">视频</option></select><select name="protocol" aria-label="协议"></select></div>
+<label>接口名称<input name="label" required placeholder="例如：个人账号"></label>
+<label>API 基础地址（含版本路径）<input name="base_url" type="url" required></label>
+<label>API Key<input name="api_key" type="password" required autocomplete="off"></label>
+<div class="bar"><button type="button" id="fetchModels">读取模型列表</button><small id="catalogInfo" role="status"></small></div>
+<div id="catalog" hidden>
+<input type="search" id="modelFilter" placeholder="搜索模型…" aria-label="搜索模型">
+<div id="modelOptions"></div>
+<small id="modelTotal"></small>
+</div>
+<label>已选模型 ID（可手动添加，用逗号分隔）<input name="models" required></label>
+<small>仅添加可信服务。密钥保存在服务器。</small>
+<div id="tuning"></div>
+<div id="problem" role="status"></div>
+<div class="bar"><button type="button" id="resetProfile">新建</button><button type="button" id="probe">连通测试</button><button class="primary" id="saveProfile">添加接口</button></div>
+</form></dialog>
+<script src="locales.js"></script><script src="i18n.js"></script>
+<script src="app.js"></script><script src="notices.js"></script><script src="studio.js"></script><script src="chapters.js"></script><script src="sources.js"></script><script src="organize.js"></script><script src="bridges.js"></script><script src="history.js"></script><script src="references.js"></script><script src="writing.js"></script>
+<script src="vendor/markdown-it.min.js"></script><script src="vendor/fflate.js"></script><script src="publish.js"></script>
+</body>
+</html>
+

@@ -1,0 +1,14 @@
+services:
+  seedance-webui:
+    build: .
+    ports:
+      - "127.0.0.1:7860:7860"
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 7860
+      DATA_DIR: /data
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+

@@ -1,0 +1,9 @@
+.venv/
+data/
+.env
+__pycache__/
+tests/sample.mp4
+tests/sample_last.jpg
+
+.studio/
+workbench.zip
