@@ -11,6 +11,7 @@ import os
 import re
 import sqlite3
 import threading
+import tempfile
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -509,9 +510,11 @@ async def lifespan(_: FastAPI):
     yield
     t.cancel()
     await client.aclose()
+    if preview_dir:
+        preview_dir.cleanup()
 
 
-app = FastAPI(title="灵思 · MuseDesk", version="0.24.1", lifespan=lifespan)
+app = FastAPI(title="灵思 · MuseDesk", version="0.25.0", lifespan=lifespan)
 COOKIE = "sdw_token"
 
 
@@ -783,9 +786,9 @@ class Profile(BaseModel):
 
 
 @app.get("/api/studio")
-async def studio():
+async def studio(request: Request):
     profiles = load_settings().get("profiles", {})
-    return dict(version=app.version, default_base=APIMAX_BASE, profiles={k:dict({f:v[f] for f in ("name","kind","protocol","models","base_url")},params=v.get("params",{})) for k,v in profiles.items()},
+    return dict(version=app.version, local_viewer=can_open_image(request), default_base=APIMAX_BASE, profiles={k:dict({f:v[f] for f in ("name","kind","protocol","models","base_url")},params=v.get("params",{})) for k,v in profiles.items()},
                 drive=[os.getenv("GOOGLE_"+x,"") for x in ("CLIENT_ID","PICKER_KEY","PROJECT_NUMBER")])
 
 
@@ -927,7 +930,9 @@ async def request_generation(req: Generation, history=(), *, novel=False):
     try:
         resp = await client.post(url,headers=auth,json=body)
         if not resp.is_success:
-            raise HTTPException(502,f"上游 HTTP {resp.status_code}，请检查模型权限、额度及请求格式")
+            if image:
+                raise image_failure(resp)
+            raise provider_failure(resp.status_code,resp.content[:8192])
         j = resp.json()
         mime = "text/plain"
         if protocol == "gemini":
@@ -1517,6 +1522,45 @@ async def organize(turn: OrganizeTurn):
     return dict(messages=result["messages"][-2:])
 
 
+def image_failure(resp):
+    # Upstream messages can echo prompts or credentials. Return classified details only.
+    try:
+        payload = resp.json()
+    except ValueError:
+        payload = {}
+    error = payload.get("error", payload) if isinstance(payload, dict) else {}
+    if not isinstance(error, dict):
+        error = {"message": error}
+    text = " ".join(str(error.get(k) or "") for k in ("code", "type", "status", "message")).lower()
+    param = str(error.get("param") or "")
+    fields = ("size", "quality", "n", "model", "prompt", "complexity", "background",
+              "output_format", "response_format", "style", "moderation", "aspectRatio", "imageSize")
+    reason = None
+    if any(x in text for x in ("billing_hard_limit", "billing hard limit", "spending limit")):
+        reason = "账户已达到消费上限，请检查服务商的账单、余额和消费限额"
+    elif any(x in text for x in ("organization must be verified", "verify your organization", "organization verification")):
+        reason = "该模型要求组织认证，请在服务商后台检查认证状态"
+    elif any(x in text for x in ("moderation_blocked", "content_policy", "safety system", "safety_violations", "responsibleai")):
+        reason = "服务商的内容安全检查未通过，请调整图片描述"
+    elif "invalid_api_key" in text:
+        reason = "鉴权失败，请检查 API Key"
+    elif "model_not_found" in text or "does not have access to model" in text:
+        reason = "模型不存在或当前项目没有使用权限，请检查模型 ID 和项目权限"
+    elif "too long" in text or "string_above_max_length" in text:
+        reason = "图片描述过长，请缩短后重试"
+    elif resp.status_code in (400, 422) and param in fields:
+        reason = f"服务商拒绝了图片参数 {param}，请检查该模型支持的参数和值"
+    elif resp.status_code in (400, 422) and not any(x in text for x in ("insufficient_quota", "insufficient balance", "eligible paid billing account")):
+        reason = "服务商拒绝了生图请求，具体原因未识别，请在服务商后台查看请求记录"
+    exc = provider_failure(resp.status_code, text)
+    if reason:
+        exc.detail = f"上游 HTTP {resp.status_code} · {reason}"
+    rid = resp.headers.get("x-request-id", "")
+    if re.fullmatch(r"(?:req_[a-zA-Z0-9_-]{1,80}|[a-fA-F0-9-]{16,64})", rid):
+        exc.detail += " · 请求 ID " + rid
+    return exc
+
+
 def provider_failure(status,payload):
     # Only relay classified diagnostics, never raw provider messages or request bodies.
     text=str(payload).lower()
@@ -1840,6 +1884,38 @@ async def works(kind: str, offset:int=0):
     return [dict(r) for r in db_exec("select id,model,prompt,mime from works where kind=? order by rowid desc limit 30 offset ?",(kind,offset))]
 
 
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+preview_dir = None
+
+
+def can_open_image(request: Request):
+    return (preview_dir is not None and request.client is not None
+            and request.client.host in LOOPBACK and request.url.hostname in LOOPBACK
+            and not any(h == "forwarded" or h.startswith("x-forwarded-") for h in request.headers))
+
+
+@app.post("/api/content/{wid}/open")
+def open_image(wid: uuid.UUID, request: Request):
+    if not can_open_image(request) or request.headers.get("origin") != f"http://{request.headers['host']}":
+        raise HTTPException(403, "仅限本机打开图片")
+    rows = db_exec("select mime,content from works where id=? and kind='image'", (wid.hex,))
+    if not rows:
+        raise HTTPException(404, "作品不存在")
+    ext = {"image/png":".png", "image/jpeg":".jpg", "image/webp":".webp"}.get(rows[0]["mime"])
+    if not ext:
+        raise HTTPException(415, "不支持的图片格式")
+    path = Path(preview_dir.name) / (wid.hex + ext)
+    try:
+        if not path.exists():
+            with tempfile.NamedTemporaryFile(dir=preview_dir.name, delete=False) as tmp:
+                tmp.write(rows[0]["content"])
+            os.replace(tmp.name, path)
+        os.startfile(str(path), "open")
+    except OSError:
+        raise HTTPException(500, "无法打开图片，请检查系统默认看图程序或下载原图")
+    return True
+
+
 @app.get("/api/content/{wid}")
 async def content_file(wid:str):
     rows = db_exec("select mime,content from works where id=?",(wid,))
@@ -1863,5 +1939,8 @@ app.mount("/", StaticFiles(directory=BASE_DIR / "static", html=True), name="stat
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "7860")))
+    host = os.getenv("HOST", "127.0.0.1")
+    if os.name == "nt" and host in LOOPBACK:
+        preview_dir = tempfile.TemporaryDirectory(prefix="MuseDesk-", ignore_cleanup_errors=True)
+    uvicorn.run(app, host=host, port=int(os.getenv("PORT", "7860")))
 

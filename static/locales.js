@@ -1,5 +1,8 @@
 // Simplified Chinese key → Traditional Chinese, Japanese, English
 const uiStrings = {
+ "用系统默认程序打开原图": ["用系統預設程式開啟原圖", "既定のアプリで元画像を開く", "Open original in default app"],
+ "在新标签页打开原图": ["在新分頁開啟原圖", "新しいタブで元画像を開く", "Open original in new tab"],
+ "无法打开图片，请检查系统默认看图程序或下载原图": ["無法開啟圖片，請檢查預設看圖程式或下載原圖", "既定のアプリを確認するか、元画像をダウンロードしてください", "Check your default image viewer or download the original"],
  "本次续写参考章节": ["本次續寫參考章節", "今回の続きで参照する章", "Chapters for this continuation"],
  "指定章节（可多选）": ["指定章節（可複選）", "章を指定（複数可）", "Select chapters (multiple)"],
  "可多选，按书中顺序读取最新草稿。仅用于本次续写，续写位置单独选择。": ["可複選，依書中順序讀取最新草稿。僅用於本次續寫，續寫位置另外選擇。", "複数選択できます。最新の下書きを章順に参照します。今回のみ有効で、続きの位置は別に指定できます。", "Select multiple chapters in book order from the current draft. This applies only to this continuation. Choose the insertion point separately."],

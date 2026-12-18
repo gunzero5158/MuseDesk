@@ -8,6 +8,9 @@ turns=[]
 import asyncio
 async def mock(r):
     print(r.url)
+    if r.url.path.endswith("/images/generations") and b"image400" in r.content:
+        return httpx.Response(400,headers={"x-request-id":"req_test400"},
+                              json={"error":{"param":"size","message":"private image400 dummy-credential"}})
     if r.url.path.endswith("/models"):
         if "fail" in r.url.path:return httpx.Response(int(r.url.path.split("/")[2]))
         assert r.headers["authorization"]=="Bearer dummy-credential"
@@ -87,6 +90,9 @@ async def mock(r):
 sock=socket.socket()
 sock.bind(("127.0.0.1",0))
 url="http://127.0.0.1:"+str(sock.getsockname()[1])
+opened=[]
+app.preview_dir=tempfile.TemporaryDirectory()
+app.os.startfile=lambda path,op: opened.append((Path(path),op))
 server=uvicorn.Server(uvicorn.Config(app.app,log_level="warning"))
 threading.Thread(target=server.run,kwargs={"sockets":[sock]},daemon=True).start()
 while not server.started:time.sleep(.05)
@@ -956,9 +962,28 @@ with sync_playwright() as pw:
             assert next(row["work"] for row in rows if row["id"]==unfiled)==saved_work
             print("Archive previously unfiled chat in current work passed")
         elif kind=="image":
+            p.fill("#draft","image400")
+            p.click("#run")
+            msg=p.wait_for_selector("#imageError").inner_text()
+            assert all(x in msg for x in ("400","size","req_test400")),msg
+            assert "image400" not in msg and "dummy-credential" not in msg
+            assert p.input_value("#draft")=="image400"
             p.fill("#draft","test")
             p.click("#run")
             p.wait_for_selector("#works p:text('test result')" if kind=="text" else "#works img")
+            assert p.is_hidden("#imageError")
+            img=p.locator("#works img").first
+            src=img.get_attribute("src")
+            assert p.request.post(url+src+"/open").status==403
+            assert p.request.post(url+src+"/open",headers={"Origin":url,"X-Forwarded-For":"192.0.2.1"}).status==403
+            for _ in range(2):
+                with p.expect_response(lambda r:r.url.endswith("/open")) as res:
+                    img.click()
+                assert res.value.ok
+            assert len(opened)==2 and opened[0]==opened[1]
+            path,op=opened[0]
+            assert op=="open" and path.suffix==".png" and path.read_bytes()==p.request.get(url+src).body()
+            print("Local viewer click and origin guards passed")
         else:
             assert p.input_value("#model")=="model1"
             profile=p.input_value("#route")

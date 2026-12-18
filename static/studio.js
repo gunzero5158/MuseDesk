@@ -301,12 +301,18 @@ $("#run").onclick=async()=>{
  const kind=scene,prompt=drafts[kind]
  if(!prompt.trim())return toast("请填写创作要求",true)
  const [profile,model]=$("#choice").value.split("|")
+ const problem=$("#imageError")
+ problem.hidden=true
+ problem.textContent=""
  busy[kind]=true
  show(kind)
  try{
   await api("/api/generate",{method:"POST",json:{kind,prompt,profile,model}})
   toast(titles[kind]+"已保存")
- }catch(e){warn(e)}
+ }catch(e){
+  problem.textContent=model+" · "+e.message
+  problem.hidden=false
+ }
  finally{busy[kind]=false;if(scene===kind)show(kind)}
 }
 async function checked(url,opts){
@@ -324,8 +330,21 @@ async function historyPage(offset=0){
  for(const w of list){
   const url="/api/content/"+w.id, el=document.createElement("article")
   const name=w.id+"."+(kind==="text"?"txt":w.mime.split("/")[1])
-  el.innerHTML=`<small>${esc(w.model)} · ${esc(w.prompt.slice(0,100))}</small>${kind==="text"?"<p></p>":'<img loading="lazy" src="'+url+'" alt="生成作品">'}<div class="bar"><button>复用提示词</button><a download="${name}" href="${url}">下载</a><button>存入 Drive</button><button>删除</button></div>`
+  el.innerHTML=`<small>${esc(w.model)} · ${esc(w.prompt.slice(0,100))}</small>${kind==="text"?"<p></p>":'<a href="'+url+'" target="_blank" rel="noopener"><img loading="lazy" src="'+url+'" alt="生成作品"></a>'}<div class="bar"><button>复用提示词</button><a download="${name}" href="${url}">下载</a><button>存入 Drive</button><button>删除</button></div>`
   root.append(el)
+  const preview=el.querySelector("img")?.parentElement
+  if(preview){
+   preview.title=config.local_viewer?"用系统默认程序打开原图":"在新标签页打开原图"
+   if(config.local_viewer)preview.onclick=async e=>{
+    if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return
+    e.preventDefault()
+    if(preview.ariaBusy==="true")return
+    preview.ariaBusy="true"
+    try{await api(url+"/open",{method:"POST"})}
+    catch(err){warn(err)}
+    finally{preview.ariaBusy="false"}
+   }
+  }
   const [reuse,save,del]=el.querySelectorAll("button")
   reuse.onclick=()=>{$("#draft").value=w.prompt;$("#draft").oninput();$("#draft").focus()}
   save.onclick=()=>toDrive(url,name)
