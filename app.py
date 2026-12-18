@@ -1,11 +1,4 @@
-"""Seedance WebUI —— 通过 API 中转站调用 Seedance 2.0 / 2.5 生成视频。
-
-后端职责：
-  * 保存中转站地址 / key（只在服务端，不下发给浏览器）
-  * 把页面表单转换成上游请求（火山方舟格式 或 OpenAI /v1/videos 格式）
-  * 后台轮询任务状态，成功后把视频转存到本地 data/videos/
-  * 提供任务历史、预览与下载
-"""
+"""灵思 MuseDesk · 自带 API Key 的文本、图片和视频创作工作台。"""
 from __future__ import annotations
 
 import asyncio
@@ -48,7 +41,7 @@ TASK_TIMEOUT_HOURS = float(os.getenv("TASK_TIMEOUT_HOURS", "24"))
 REQUEST_TIMEOUT = float(os.getenv("REQUEST_TIMEOUT", "120"))
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-log = logging.getLogger("seedance-webui")
+log = logging.getLogger("musedesk")
 
 # 模型预设：limits 只用于页面提示与前端校验，真正以中转站返回为准
 MODEL_PRESETS = [
@@ -518,7 +511,7 @@ async def lifespan(_: FastAPI):
     await client.aclose()
 
 
-app = FastAPI(title="创作港 · CreatePort", version="0.23.0", lifespan=lifespan)
+app = FastAPI(title="灵思 · MuseDesk", version="0.24.1", lifespan=lifespan)
 COOKIE = "sdw_token"
 
 

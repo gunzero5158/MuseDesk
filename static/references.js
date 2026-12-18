@@ -3,11 +3,12 @@ function chapterReferences(chapters,mode,sync){
  const dialog=$("#refDialog"),pick=$("#pickRefs"),list=$("#refList")
  const query=$("#refQuery"),apply=$("#refApply"),summary=$("#refSummary")
  let selected=[],previous=mode.value,entries=[],candidate=new Set()
- function read(){
-  if(!selected.length)return ""
-  const {source,ranges}=chapters.outline()
-  if(selected.some(([i,title])=>ranges[i]?.title!==title))return ""
-  return selected.map(([i])=>source.slice(ranges[i].start,ranges[i].end).trimEnd()).join("\n\n")
+ let onPick=null
+ function read(items=selected,book=chapters.outline()){
+  if(!items.length)return ""
+  const {source,ranges}=book
+  if(items.some(([i,title])=>ranges[i]?.title!==title))return ""
+  return items.map(([i])=>source.slice(ranges[i].start,ranges[i].end).trimEnd()).join("\n\n")
  }
  function update(){
   const chosen=entries.filter(e=>candidate.has(e.index))
@@ -36,13 +37,16 @@ function chapterReferences(chapters,mode,sync){
   if(!list.childElementCount)list.textContent=entries.length?"没有匹配章节":"请先在右侧正文中新建章节，或用「第一章」「## 章名」等独立标题分章。"
   update()
  }
- function open(){
+ function choose(items,done){
+  onPick=done
+  $("#refHeading").textContent=done?"本次续写参考章节":"指定参考章节"
+  $("#refInstructions").textContent=done?"可多选，按书中顺序读取最新草稿。仅用于本次续写，续写位置单独选择。":"可多选，按正文顺序引用最新草稿，包含未保存的修改。当前对话历史单独发送。"
   const {source,ranges}=chapters.outline()
   entries=ranges.filter(p=>p.raw!==undefined).map((p,index)=>{
    const text=source.slice(p.start,p.end).trimEnd()
    return {title:p.title,index,text,size:Array.from(text).length}
   })
-  candidate=new Set(selected.filter(([i,t])=>entries[i]?.title===t).map(([i])=>i))
+  candidate=new Set(items.filter(([i,t])=>entries[i]?.title===t).map(([i])=>i))
   query.value=""
   draw()
   dialog.showModal()
@@ -50,10 +54,22 @@ function chapterReferences(chapters,mode,sync){
  query.oninput=draw
  $("#refClear").onclick=()=>{candidate.clear();draw()}
  $("#refCancel").onclick=()=>dialog.close()
- dialog.onclose=()=>{entries=[];list.replaceChildren();mode.value=previous;sync()}
+ function open(){choose(selected,null)}
+ dialog.onclose=()=>{
+  if(dialog.open)return
+  entries=[]
+  list.replaceChildren()
+  if(!onPick)mode.value=previous
+  onPick=null
+  sync()
+ }
  apply.onclick=()=>{
-  selected=entries.filter(e=>candidate.has(e.index)).map(e=>[e.index,e.title])
-  previous="selection"
+  const items=entries.filter(e=>candidate.has(e.index)).map(e=>[e.index,e.title])
+  if(onPick)onPick(items)
+  else{
+   selected=items
+   previous="selection"
+  }
   dialog.close()
  }
  pick.onclick=open
@@ -63,7 +79,7 @@ function chapterReferences(chapters,mode,sync){
   sync()
  }
  return {
-  open,read,
+  open,read,choose,
   restore(items){selected=items;previous=mode.value},
   data:()=>mode.value==="selection"?selected:[],
   display(body,locked){

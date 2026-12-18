@@ -57,7 +57,7 @@ function createWriting(space){
   undo.onclick=null
   sync()
  })
- const organize=article?null:organizeTool(chapters,input,()=>({cid,writer,messages,files,wid,saving,notes:notes.value,title:title.value,material,mode:mode.value}))
+ const organize=article?null:organizeTool(chapters,input,()=>({cid,writer,messages,files,wid,saving,notes:notes.value,title:title.value,material,references,mode:mode.value}))
  chapters?.enableOrdering(organize?.stage,()=>saving||loading)
  const manuscript=()=>chapters?chapters.full():body.value
  const historyTool=article?null:manuscriptHistory(chapters,organize,()=>({wid,title:title.value,locked:saving||loading}))
@@ -225,7 +225,7 @@ function createWriting(space){
   historyTool?.sync(messages)
   showBridge()
   writer.disabled=pending||saving
-  $("#send").textContent=pending?(running.get(cid)?.activity||"回复中…"):writer.value?(organize?.enabled()?(organize.continuing()?"续写":"开始整理"):"发送"):options("text").length?"选择模型":"添加接口"
+  $("#send").textContent=pending?(running.get(cid)?.activity||"回复中…"):writer.value?(organize?.enabled()?(organize.continuing()?"续写":"开始整理"):"发送"):options("text").length?"选择模型":"模型管理"
  }
  body.oninput=()=>{chapters?.changed();undo.hidden=true;undo.onclick=null;sync()}
  title.oninput=sync
@@ -541,7 +541,7 @@ function createWriting(space){
   const value=cid?(bound?.model?bound.profile+"|"+bound.model:""):choices[space]
   const valid=items.some(([v])=>v===value)
   if(cid&&!valid)items.unshift(["",bound?.model?"原模型不可用，请重新选择":"请为此对话选择模型"])
-  fillSelect(writer,items.length?items:[["","请选择或添加写作接口"]],false)
+  fillSelect(writer,items.length?items:[["","请选择或添加写作模型"]],false)
   if(valid)writer.value=value
  }
  writer.onchange=async()=>{

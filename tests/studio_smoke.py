@@ -93,20 +93,30 @@ while not server.started:time.sleep(.05)
 app.client=httpx.AsyncClient(transport=httpx.MockTransport(mock))
 with sync_playwright() as pw:
     browser=pw.chromium.launch(channel="chrome")
-    for tag,lang,manage in [("en-US","en","Manage APIs"),("ja-JP","ja","API管理"),("zh-HK","zh-TW","管理介面"),("zh-Hans","zh-CN","管理接口"),("fr-FR","en","Manage APIs")]:
+    for tag,lang,manage in [("en-US","en","Manage models"),("ja-JP","ja","モデル管理"),("zh-HK","zh-TW","模型管理"),("zh-Hans","zh-CN","模型管理"),("fr-FR","en","Manage models")]:
         page=browser.new_page(locale=tag,viewport=dict(width=390,height=844))
         page.goto(url)
         page.wait_for_selector("#version")
         assert page.locator("html").get_attribute("lang")==lang,tag
         assert page.inner_text("#manage")==manage
         assert page.evaluate("document.body.scrollWidth")<=390,tag
+        assert "MuseDesk" in page.title() and "MuseDesk" in page.inner_text("header")
+        assert not page.locator("header a[href*=apimax]").count()
+        page.click("#manage")
+        assert page.is_visible("#partner") and "Claude" in page.inner_text("#partnerUse")
+        assert page.locator("#partner a").first.get_attribute("href")=="https://apimax.io/"
+        page.select_option("#provider","claude")
+        assert page.is_hidden("#partner")
+        assert page.locator("#manager").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+        assert page.locator("#provider option").count()==7
+        page.click("#close")
         page.fill("#manuscript","新对话")
         page.fill("#message","模型")
         page.select_option("#language","ja")
         assert page.input_value("#manuscript")=="新对话" and page.input_value("#message")=="模型"
-        assert page.inner_text("#manage")=="API管理"
+        assert page.inner_text("#manage")=="モデル管理"
         page.select_option("#language","zh-CN")
-        assert page.inner_text("#manage")=="管理接口"
+        assert page.inner_text("#manage")=="模型管理"
         page.select_option("#language","auto")
         assert page.inner_text("#manage")==manage
         page.close()
@@ -131,9 +141,40 @@ with sync_playwright() as pw:
             assert all(a["bottom"]<=b["top"] for a,b in zip(boxes,boxes[1:]))
     p.set_viewport_size({"width":1280,"height":720})
     print("Novel layout passed")
+    p.click("#manage")
+    for provider,kind,protocol,base in [
+        ("openai","text","openai","https://api.openai.com/v1"),
+        ("claude","text","anthropic","https://api.anthropic.com/v1"),
+        ("gemini","text","gemini","https://generativelanguage.googleapis.com/v1beta"),
+        ("seedance","video","ark","https://ark.cn-beijing.volces.com/api/v3"),
+        ("deepseek","text","openai","https://api.deepseek.com"),
+        ("apimax","text","openai","https://apimax.io/v1")
+    ]:
+        p.fill("[name=api_key]","do-not-transfer")
+        p.fill("[name=models]","old-model")
+        p.select_option("#provider",provider)
+        obj=p.evaluate("payload()")
+        assert (obj["kind"],obj["protocol"],obj["base_url"])==(kind,protocol,base)
+        assert not obj["api_key"] and not obj["models"] and obj["name"]
+        assert not p.is_editable("[name=base_url]")
+    p.select_option("#provider","custom")
+    assert p.is_editable("[name=base_url]") and p.is_enabled("[name=protocol]")
+    p.fill("[name=base_url]","https://example.org/v1")
+    p.fill("[name=api_key]","dummy-credential")
+    p.fill("[name=base_url]","https://example.net/v1")
+    assert not p.input_value("[name=api_key]")
+    p.click("#close")
+    print("Model presets, routing and credential isolation passed")
     for kind in ["text","image","video"]:
         p.click("[data-tab="+kind+"]")
         p.click("#manage")
+        if kind!="text":
+            assert p.is_visible("#profileList") and p.is_hidden("#newProfile")
+            p.click("#addProfile")
+            assert p.is_hidden("#saved") and p.is_visible("#newProfile")
+        assert p.inner_text("#managerTitle")=="添加模型"
+        assert p.is_visible("#partner")
+        assert {"text":"DeepSeek","image":"GPT Image","video":"Seedance"}[kind] in p.inner_text("#partnerUse")
         assert p.input_value("[name=base_url]")=="https://apimax.io/v1"
         assert p.input_value("[name=protocol]")=="openai"
         for field,value in dict(label="test",api_key="dummy-credential",models="model1,model2").items():
@@ -151,8 +192,21 @@ with sync_playwright() as pw:
         p.wait_for_function("k=>Object.values(config.profiles).some(p=>p.kind===k)",arg=kind)
         if kind=="text":
             p.click("#manage")
+            assert p.is_hidden("#newProfile") and p.is_visible("#addProfile")
+            p.click("#addProfile")
+            p.fill("[name=api_key]","temporary")
+            p.click("#cancelProfile")
+            assert p.is_visible("#saved") and not p.input_value("[name=api_key]")
             p.click("[data-edit]")
+            assert p.inner_text("#managerTitle")=="编辑模型"
+            assert p.is_hidden("#profileList") and p.is_hidden("#partner")
+            assert p.inner_text("#saveProfile")=="保存修改"
+            assert p.input_value("#provider")=="apimax"
             assert not p.input_value("[name=api_key]")
+            p.select_option("#provider","openai")
+            assert p.locator("[name=api_key]").evaluate("el=>el.required")
+            p.click("#profileBack")
+            p.click("[data-edit]")
             p.fill("[data-tune=model1] [data-field=temperature]","0.6")
             p.click("#probe")
             p.wait_for_selector("#problem:has-text('model2')")
@@ -821,6 +875,32 @@ with sync_playwright() as pw:
             assert "第三章 下船" in p.inner_text("#anchorTitle")
             p.click("#continueToggle")
             print("Book tail, final chapter, cursor and end insertion passed")
+            p.click("#continueToggle")
+            assert p.is_enabled("#continueScope option[value=selection]")
+            p.select_option("#continueScope","selection")
+            p.click("#refCancel")
+            assert p.input_value("#continueScope")=="recent"
+            p.select_option("#continueScope","selection")
+            p.locator("#refList input").last.check()
+            p.locator("#refList input").first.check()
+            p.click("#refApply")
+            p.wait_for_selector("#pickContinueRefs:has-text('已选 2 章')")
+            assert "第一章 候船" in p.inner_text("#continueTitles")
+            assert "第三章 下船" in p.inner_text("#continueTitles")
+            p.click("#pickContinueRefs")
+            p.click("#refClear")
+            p.click("#refCancel")
+            p.wait_for_selector("#pickContinueRefs:has-text('已选 2 章')")
+            p.select_option("#continueAt","下一章")
+            with p.expect_request("**/api/continue") as req:
+                p.click("#send")
+            data=req.value.post_data_json
+            assert data["novel"]["mode"]=="selection"
+            assert data["novel"]["body"]=="第一章 候船\n不该回到这里。\n\n第三章 下船\n她刚抵达港口。"
+            assert data["position"]=="下一章" and data["target"]=="第三章 下船"
+            p.wait_for_selector("#send:enabled")
+            assert p.input_value("#novelMode")=="recent"
+            print("Independent multi-chapter continuation, cancel, payload and anchor passed")
             novel="第九章 岸边\n甲\n\n第十章 雾\n乙\n\n第十一章 局中人\n私有原文。"
             p.fill("#manuscript",novel)
             p.click("#chapterList button:has-text('岸边')")
@@ -861,6 +941,20 @@ with sync_playwright() as pw:
             p.click("#undoOrganize")
             assert p.input_value("#manuscript")==novel
             print("Add, duplicate guard, preview, insert two chapters, renumber and undo passed")
+            p.click("#commit")
+            p.wait_for_selector("#exports")
+            saved_work=p.input_value("#library")
+            assert saved_work
+            unfiled=seed_chat("归档检查",[dict(role="user",content="待归档")])
+            p.reload()
+            p.wait_for_function("id=>Array.from(document.querySelector('#library').options).some(o=>o.value===id)",arg=saved_work)
+            p.select_option("#library",value=saved_work)
+            p.click("#threads button:has-text('归档检查')")
+            p.click("#assign")
+            p.wait_for_selector("#assign",state="hidden")
+            rows=p.request.get(url+"/api/chats?scene=text").json()
+            assert next(row["work"] for row in rows if row["id"]==unfiled)==saved_work
+            print("Archive previously unfiled chat in current work passed")
         elif kind=="image":
             p.fill("#draft","test")
             p.click("#run")

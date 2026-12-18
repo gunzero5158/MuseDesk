@@ -1,11 +1,66 @@
 let scene="text", config, presets, revision=0
 const titles={text:"写作",image:"图片生成",video:"视频生成"}
 const form=$("#newProfile"), fields=form.elements
-const protocols={
- openai:["OpenAI 兼容",null],
- anthropic:["Claude Messages","https://api.anthropic.com/v1"],
- gemini:["Google Gemini","https://generativelanguage.googleapis.com/v1beta"],
- ark:["火山方舟","https://ark.cn-beijing.volces.com/api/v3"]
+const protocols={openai:"OpenAI 兼容",anthropic:"Claude Messages",gemini:"Google Gemini",ark:"火山方舟"}
+const allowedProtocols={text:["openai","anthropic","gemini"],image:["openai","gemini"],video:["openai","ark"]}
+const providers={
+ apimax:{name:"ApiMax",protocol:"openai",get url(){return config.default_base},kinds:["text","image","video"]},
+ openai:{name:"OpenAI",protocol:"openai",url:"https://api.openai.com/v1",kinds:["text","image"]},
+ claude:{name:"Claude",protocol:"anthropic",url:"https://api.anthropic.com/v1",kinds:["text"]},
+ gemini:{name:"Gemini",protocol:"gemini",url:"https://generativelanguage.googleapis.com/v1beta",kinds:["text","image"]},
+ deepseek:{name:"DeepSeek",protocol:"openai",url:"https://api.deepseek.com",kinds:["text"]},
+ seedance:{name:"Seedance",protocol:"ark",url:"https://ark.cn-beijing.volces.com/api/v3",kinds:["video"]}
+}
+const provider=$("#provider")
+const partnerUses={
+ text:"推荐通过 ApiMax 试用 GPT、Claude 或 DeepSeek，对比同一段文字的不同写法。",
+ image:"推荐通过 ApiMax 选用 GPT Image 或 Gemini 图像模型，为文章制作封面和插图。",
+ video:"推荐通过 ApiMax 了解 Seedance 和 Veo 视频模型，选择适合分镜的生成方式。"
+}
+let suggestedName=""
+function listProviders(kind){
+ const supported=[],other=[]
+ for(const [id,p] of Object.entries(providers)){
+  const label=id==="apimax"?p.name:id==="seedance"?"Seedance · 火山方舟":p.name+" · 官方"
+  const compatible=p.kinds.includes(kind)
+  const suffix=compatible?"":" · "+(p.kinds[0]==="video"?"切换至视频":"切换至文本")
+  ;(compatible?supported:other).push([id,label+suffix])
+ }
+ fillSelect(provider,[...supported,["custom","自定义"],...other])
+}
+function updateKey(){
+ const old=config.profiles[editId]
+ const reuse=old&&old.protocol===fields.protocol.value&&old.base_url.replace(/\/+$/,"")===fields.base_url.value.trim().replace(/\/+$/,"")
+ fields.api_key.required=!reuse
+ fields.api_key.placeholder=reuse?"留空保留原密钥，换地址或协议需重新填写":"填写密钥"
+}
+function selectProvider(id,existing=null){
+ const preset=providers[id]
+ if(preset&&!preset.kinds.includes(fields.kind.value))fields.kind.value=preset.kinds[0]
+ const kind=fields.kind.value
+ listProviders(kind)
+ provider.value=id
+ fillSelect(fields.protocol,allowedProtocols[kind].map(k=>[k,protocols[k]]))
+ fields.protocol.value=existing?.protocol||preset?.protocol||allowedProtocols[kind][0]
+ fields.protocol.disabled=fields.base_url.readOnly=!!preset
+ fields.base_url.value=existing?.base_url??preset?.url??""
+ const autoName=preset?.name||""
+ if(existing)fields.label.value=existing.name
+ else if(!fields.label.value.trim()||fields.label.value===suggestedName)fields.label.value=autoName
+ suggestedName=autoName
+ $("#partner").hidden=id!=="apimax"||!!editId
+ $("#partnerUse").textContent=partnerUses[kind]
+ $("#providerNote").textContent=id==="apimax"?"可用模型与生成权限取决于你的 ApiMax 账号。":id==="seedance"?"使用火山方舟 API Key，可手动填写已开通的模型 ID 或接入点 ID。":preset?"已自动匹配协议和地址。使用其他地址请选择「自定义」。":"请填写服务商提供的完整基础地址，包含所需的版本路径。"
+ resetConnection()
+}
+function resetConnection(){
+ clearCatalog()
+ probeSeq++
+ $("#problem").textContent=""
+ fields.api_key.value=""
+ fields.models.value=""
+ updateKey()
+ tune()
 }
 const drafts={text:"",image:""}, choices={}, busy={}
 function warn(e){toast(e.message,true)}
@@ -43,14 +98,14 @@ function show(kind){
  if(kind==="text")return writing.open()
  if(kind==="article")return articleWriting.open()
  const items=options(kind).flatMap(([k,p])=>p.models.map(m=>[k+"|"+m,p.name+" · "+m]))
- fillSelect($("#choice"),items.length?items:[["","尚未配置接口"]])
+ fillSelect($("#choice"),items.length?items:[["","尚未配置模型"]])
  if(items.some(([v])=>v===choices[kind]))$("#choice").value=choices[kind]
  $("#heading").textContent=titles[kind]
  $("#draft").placeholder=kind==="text"?"想写点什么？描述主题、读者和语气…":"描述画面主体、环境、光线和风格…"
  $("#draft").value=drafts[kind]
  $("#draft").oninput()
  $("#run").disabled=!!busy[kind]
- $("#run").textContent=busy[kind]?"生成中…":!items.length?"添加接口":kind==="text"?"开始写作":"生成图片"
+ $("#run").textContent=busy[kind]?"生成中…":!items.length?"模型管理":kind==="text"?"开始写作":"生成图片"
  historyPage().catch(warn)
 }
 $("#draft").oninput=()=>{$("#count").textContent=(drafts[scene]=$("#draft").value).length+" 字"}
@@ -133,28 +188,34 @@ $("#fetchModels").onclick=async()=>{
  finally{if(seq===catalogSeq)$("#fetchModels").disabled=false}
 }
 for(const field of [fields.api_key,fields.base_url])field.addEventListener("input",clearCatalog)
+const manager=$("#manager")
+function managerPage(list,title){
+ $("#profileList").hidden=!list
+ form.hidden=list
+ $("#profileBack").hidden=list||!Object.keys(config.profiles).length
+ $("#managerTitle").textContent=title
+ manager.scrollTop=0
+ if(manager.open)$("#managerTitle").focus({preventScroll:true})
+}
 function editProfile(id=""){
  const p=config.profiles[id]
  form.reset()
  editId=id
  probeSeq++
  fields.kind.value=p?.kind||(scene==="article"?"text":scene)
- fields.kind.onchange()
- fields.api_key.required=!p
- fields.api_key.placeholder=p?"留空保留原密钥，换地址或协议需重新填写":"填写密钥"
- if(p){
-  fields.protocol.value=p.protocol
-  fields.label.value=p.name
-  fields.base_url.value=p.base_url
-  fields.models.value=p.models.join(", ")
- }
+ const match=p&&Object.entries(providers).find(([,v])=>v.kinds.includes(p.kind)&&p.protocol===v.protocol&&p.base_url.replace(/\/+$/,"")===v.url)
+ selectProvider(p?(match?.[0]||"custom"):"apimax",p)
+ if(p)fields.models.value=p.models.join(", ")
  tune(p?.params)
  $("#problem").textContent=""
- $("#saveProfile").textContent=p?"保存修改":"添加接口"
+ $("#saveProfile").textContent=p?"保存修改":"添加模型"
+ managerPage(false,p?"编辑模型":"添加模型")
 }
-$("#resetProfile").onclick=()=>editProfile()
+$("#addProfile").onclick=()=>editProfile()
+$("#profileBack").onclick=showProfiles
+$("#cancelProfile").onclick=()=>$("#profileBack").hidden?manager.close():showProfiles()
 function payload(){
- return {...Object.fromEntries(new FormData(form)),name:fields.label.value,id:editId,models:modelIds(),params:parameters()}
+ return {...Object.fromEntries(new FormData(form)),protocol:fields.protocol.value,name:fields.label.value,id:editId,models:modelIds(),params:parameters()}
 }
 form.oninput=()=>{probeSeq++;$("#problem").textContent=""}
 $("#probe").onclick=async()=>{
@@ -168,36 +229,58 @@ $("#probe").onclick=async()=>{
  }catch(e){if(seq===probeSeq)out.textContent=e.message}
 }
 fields.kind.onchange=()=>{
- const types={text:["openai","anthropic","gemini"],image:["openai","gemini"],video:["openai","ark"]}
- fillSelect(fields.protocol,types[fields.kind.value].map(k=>[k,protocols[k][0]]))
- fields.protocol.onchange()
+ const id=provider.value
+ const selected=providers[id]
+ selectProvider(selected&&!selected.kinds.includes(fields.kind.value)?"apimax":id)
 }
-fields.protocol.onchange=()=>{
- clearCatalog()
- fields.base_url.value=protocols[fields.protocol.value][1]||config.default_base
+provider.onchange=()=>selectProvider(provider.value)
+fields.protocol.onchange=resetConnection
+fields.base_url.addEventListener("input",()=>{
  fields.api_key.value=""
- fields.models.value=""
- tune()
+ updateKey()
+})
+function clearProfileForm(){
+ probeSeq++
+ clearCatalog()
+ editId=""
+ form.reset()
+ $("#tuning").replaceChildren()
+ $("#problem").textContent=""
+}
+function showProfiles(){
+ clearProfileForm()
+ const rows=Object.entries(config.profiles)
+ if(!rows.length)return editProfile()
+ $("#listProblem").textContent=""
+ $("#saved").innerHTML=rows.map(([id,p])=>`
+  <div class="profileItem">
+   <div class="profileInfo">
+    <div class="profileName"><strong translate="no">${esc(p.name)}</strong><small>${titles[p.kind]}</small></div>
+    <small translate="no">${esc(p.base_url)}</small>
+   </div>
+   <div class="profileActions"><button type="button" data-edit="${esc(id)}">编辑</button><button type="button" data-remove="${esc(id)}">移除</button></div>
+   <div class="profileModels" translate="no">${p.models.map(m=>`<span>${esc(m)}</span>`).join("")}</div>
+  </div>`).join("")
+ managerPage(true,"模型管理")
 }
 $("#manage").onclick=()=>{
  if(!config)return
- editProfile()
- $("#problem").textContent=""
- $("#saved").innerHTML=Object.entries(config.profiles).map(([id,p])=>`<div class="bar"><span>${titles[p.kind]} · ${esc(p.name)}<br><small>${esc(p.base_url)} · ${esc(p.models.join(", "))}</small></span><button type="button" data-edit="${id}">编辑</button><button type="button" data-remove="${id}">移除</button></div>`).join("")
- $("#manager").showModal()
+ showProfiles()
+ manager.showModal()
+ manager.scrollTop=0
 }
-$("#close").onclick=()=>$("#manager").close()
-$("#manager").onclose=()=>form.reset()
+$("#close").onclick=()=>manager.close()
+manager.onclose=clearProfileForm
 $("#saved").onclick=async e=>{
- if(e.target.dataset.edit){editProfile(e.target.dataset.edit);fields.label.focus();return}
+ if(e.target.dataset.edit)return editProfile(e.target.dataset.edit)
  const id=e.target.dataset.remove
- if(!id||!ui.confirm("移除此接口？进行中的视频任务将继续。"))return
+ if(!id||!ui.confirm("移除此模型配置？进行中的视频任务将继续。"))return
  try{
   await api("/api/profiles/"+id,{method:"DELETE"})
   await loadConfig()
   await loadStudio()
-  $("#manage").click()
- }catch(e){$("#problem").textContent=e.message}
+  if(manager.open)showProfiles()
+ }catch(e){$("#listProblem").textContent=e.message}
 }
 form.onsubmit=async e=>{
  e.preventDefault()

@@ -1,7 +1,7 @@
 // Translate interface chrome locally. Keep form values, provider IDs and writing intact.
 const ui = (() => {
  const picker=document.querySelector("#language")
- const key="createport.locale"
+ const key="musedesk.locale"
  const columns=["zh-TW","ja","en"]
  const attrs=["title","placeholder","aria-label","alt"]
  const originals=new WeakMap()
@@ -87,7 +87,7 @@ const ui = (() => {
   observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributeFilter:attrs})
  }
  try{
-  const saved=localStorage.getItem(key)
+  const saved=localStorage.getItem(key)??localStorage.getItem("createport.locale")
   if(columns.includes(saved)||saved==="zh-CN")picker.value=saved
  }catch{}
  picker.onchange=()=>{

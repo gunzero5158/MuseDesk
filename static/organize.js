@@ -51,8 +51,22 @@ function organizeTool(chapters,input,state){
   if(direct.disabled)direct.checked=false
  }
  countInput.onchange=()=>{models();refresh()}
- const scope=$("#continueScope")
+ const scope=$("#continueScope"),refButton=$("#pickContinueRefs")
+ let chapterRefs=[],activeScope="recent"
+ function pickChapters(){
+  // Keep the last confirmed scope until the reader commits their selection.
+  scope.value=activeScope
+  state().references.choose(chapterRefs,items=>{
+   chapterRefs=items
+   scope.value="selection"
+   refresh()
+  })
+ }
+ refButton.onclick=pickChapters
  function reference(){
+  if(scope.value==="selection"){
+   return {...state().material("notes"),mode:"selection",body:state().references.read(chapterRefs,outline)}
+  }
   if(scope.value==="custom"||scope.value==="latest"){
    const {source,ranges}=outline
    const start=scope.value==="latest"?ranges.at(-1):ranges[+from.value]
@@ -69,6 +83,7 @@ function organizeTool(chapters,input,state){
   return point
  }
  scope.onchange=()=>{
+  if(scope.value==="selection")return pickChapters()
   if(scope.value==="recent"||scope.value==="latest")at.value="全书末尾"
   if(scope.value==="chapter")at.value="章末"
   refresh()
@@ -130,7 +145,13 @@ function organizeTool(chapters,input,state){
    auto.disabled=!!slot?.error
    $("#organizeInfo").textContent=slot?.error||((selected.length+extra.count)+" 条消息 · "+(count+extra.attachments)+" 个附件 · 设定"+(slot?"（不读取已有正文）":"及所选正文")+" · "+model+" · "+(auto.checked?"写入后可撤销，需手动保存。":"先预览，确认后再写入草稿。")+(total>12000?"长稿按段落编号编排。":""))
   }else{
+   activeScope=scope.value
    const novel=reference(),pos=insertion(novel)
+   $("#continueRefs").hidden=scope.value!=="selection"
+   if(scope.value==="selection"){
+    $("#continueTitles").textContent=chapterRefs.map(([,title])=>title).join("、")
+    refButton.textContent=novel.body?"已选 "+chapterRefs.length+" 章":"重选章节"
+   }
    $("#rangeLabel").parentElement.hidden=scope.value!=="custom"
    $("#anchorTitle").textContent="从「"+pos.target+"」"+(at.value==="光标"?"光标处":at.value==="下一章"?"之后新建一章":"末尾")+"续写"
    const tail=Array.from(pos.before.trimEnd()).slice(-70).join("")
@@ -151,7 +172,7 @@ function organizeTool(chapters,input,state){
   include.checked=!continuing
   if(continuing){
    const mode=state().mode
-   scope.querySelector('[value="selection"]').disabled=mode!=="selection"
+   chapterRefs=retry?.chapterRefs??state().references.data()
    scope.value=retry?.scope||(mode==="off"?"notes":mode)
    at.value=scope.value==="chapter"?"章末":"全书末尾"
    if(retry){
@@ -205,6 +226,10 @@ function organizeTool(chapters,input,state){
    if(!length.reportValidity())return null
    extra.novel=reference()
    if(extra.novel.mode==="selection"&&!extra.novel.body){
+    if(scope.value==="selection"){
+     pickChapters()
+     return null
+    }
     toast("参考章节已变化，请重新指定章节或切换参考范围",true)
     return null
    }
@@ -223,7 +248,7 @@ function organizeTool(chapters,input,state){
       novel:{mode:"notes",title,notes,body:""}})
    }
   }
-  return {wid,source,active,chosen,continuing,point,scope:scope.value,autoDraft:$("#autoDraft").checked,direct:direct.checked,include:include.checked,first:first.value,last:last.value,start:left.start,end:right.end,index:+from.value,toIndex:+to.value,
+  return {wid,source,active,chosen,continuing,point,chapterRefs:continuing?chapterRefs:[],scope:scope.value,autoDraft:$("#autoDraft").checked,direct:direct.checked,include:include.checked,first:first.value,last:last.value,start:left.start,end:right.end,index:+from.value,toIndex:+to.value,
    data:{target,sources,first:include.checked?+first.value:0,last:include.checked?+last.value:-1,chapter_number:+from.value+1,last_chapter:+to.value+1,
          novel:{mode:continuing?"selection":"full",title,notes,body:source.slice(left.start,right.end)},...extra}}
  }

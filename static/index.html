@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>创作港 · CreatePort — AI 创作与 API 测试</title>
+<title>灵思 · MuseDesk — AI 创作与 API 测试</title>
 <link rel="stylesheet" href="style.css" />
 </head>
 <body>
 <header>
-  <div class="brand"><h1>创作港 · CreatePort</h1><small id="version"></small></div>
+  <div class="brand"><h1>灵思 · MuseDesk</h1><small id="version"></small></div>
   <div class="hdr-right">
     <select id="language" aria-label="界面语言" title="界面语言">
       <option value="auto">自动</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="ja">日本語</option><option value="en">English</option>
     </select>
-    <a class="apiLink" href="https://apimax.io/" rel="noopener noreferrer" target="_blank">ApiMax ↗</a><button id="drive">Google Drive ↓</button><button id="manage">管理接口</button>
+    <button id="drive">Google Drive ↓</button><button id="manage">模型管理</button>
     <button id="noticeBell" popovertarget="notices" aria-label="消息中心">
       <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21a3 3 0 0 0 4 0"/></svg>消息<span id="noticeCount" hidden></span>
     </button>
@@ -232,7 +232,7 @@
 <main id="desk" hidden>
 <section class="panel compose">
 <h2 id="heading">写作</h2>
-<label>接口与模型<select id="choice"></select></label>
+<label>图片模型<select id="choice"></select></label>
 <label>创作要求<textarea id="draft" rows="10"></textarea></label>
 <div class="bar"><button id="import">导入文本</button><small id="count"></small><button class="primary" id="run">开始写作</button></div>
 </section>
@@ -257,9 +257,13 @@
  <div id="continueAnchor"><strong id="anchorTitle"></strong><span id="anchorLine"></span></div>
  <label>参考正文<select id="continueScope">
  <option value="recent">正文末尾 12,000 字</option><option value="latest">最新一章</option>
- <option value="chapter">当前章</option><option value="selection">已指定章节</option>
+ <option value="chapter">当前章</option><option value="selection">指定章节（可多选）</option>
  <option value="custom">自选连续章节</option><option value="full">全书正文</option>
  <option value="notes">仅设定与接续点</option></select></label>
+ <div id="continueRefs" hidden>
+  <span id="continueTitles" translate="no"></span>
+  <button type="button" id="pickContinueRefs" aria-haspopup="dialog">选择章节</button>
+ </div>
  <div class="bar"><select id="continueAt" aria-label="续写位置"><option value="全书末尾">全书末尾</option><option value="章末">当前章末</option><option value="光标">光标处插入</option><option value="下一章">书末新建下一章</option></select>
  <select id="continueStyle" aria-label="续写方式"><option value="自由发挥">自由发挥</option><option value="遵循大纲">遵循大纲</option><option value="指定剧情">指定剧情</option></select></div>
  <div class="bar"><label>约 <input id="continueLength" type="number" list="lengthPresets" value="1000" min="50" max="20000"> 字</label>
@@ -350,7 +354,7 @@
 </dialog>
 <dialog id="refDialog" class="workspaceDialog" aria-labelledby="refHeading">
  <div class="bar"><h2 id="refHeading">指定参考章节</h2><button id="refCancel">取消</button></div>
- <p>可多选，按正文顺序引用最新草稿，包含未保存的修改。当前对话历史单独发送。</p>
+ <p id="refInstructions">可多选，按正文顺序引用最新草稿，包含未保存的修改。当前对话历史单独发送。</p>
  <div class="bar"><input type="search" id="refQuery" placeholder="搜索章名或正文" aria-label="搜索参考章节"><button id="refClear">清空选择</button></div>
  <div id="refList"></div>
  <div class="bar"><small id="refSummary" role="status"></small><button id="refApply" class="primary">确认引用</button></div>
@@ -380,13 +384,38 @@
 <p id="pubInfo" role="status"></p>
 <div id="pubStage"><div id="wechat"></div><div id="cards"></div></div>
 </dialog>
-<dialog id="manager"><form id="newProfile">
-<div class="bar"><h2>管理接口</h2><button type="button" id="close">关闭</button></div>
-<div class="apiIntro"><span>连接文本、图片或视频模型，用 API Key 读取模型并测试连接。</span><a class="apiLink" href="https://apimax.io/docs" rel="noopener noreferrer" target="_blank">ApiMax 接入指南 ↗</a></div>
-<div id="saved"></div>
-<div class="bar"><select name="kind" aria-label="场景"><option value="text">文本（小说和公众号）</option><option value="image">图片</option><option value="video">视频</option></select><select name="protocol" aria-label="协议"></select></div>
-<label>接口名称<input name="label" required placeholder="例如：个人账号"></label>
-<label>API 基础地址（含版本路径）<input name="base_url" type="url" required></label>
+<dialog id="manager" aria-labelledby="managerTitle">
+<div class="managerHead">
+ <button type="button" id="profileBack" aria-label="返回模型列表" title="返回模型列表" hidden>←</button>
+ <h2 id="managerTitle" tabindex="-1">模型管理</h2>
+ <button type="button" id="close" aria-label="关闭">×</button>
+</div>
+<div id="profileList">
+ <div class="bar"><strong>已保存的配置</strong><button type="button" class="primary" id="addProfile">＋ 添加模型</button></div>
+ <div id="saved"></div>
+ <small id="listProblem" role="status"></small>
+</div>
+<form id="newProfile" hidden>
+<div class="providerRow">
+<label>场景<select name="kind"><option value="text">文本（小说和公众号）</option><option value="image">图片</option><option value="video">视频</option></select></label>
+<label>服务商<select id="provider"></select></label>
+</div>
+<aside id="partner" aria-labelledby="partnerName" hidden>
+ <div class="partnerCopy">
+  <div class="partnerTitle"><strong id="partnerName">ApiMax</strong><span>推荐服务商</span></div>
+  <p id="partnerUse"></p>
+ </div>
+ <div class="partnerLinks">
+  <a href="https://apimax.io/" target="_blank" rel="noopener noreferrer">前往 ApiMax ↗</a>
+  <a href="https://apimax.io/docs" target="_blank" rel="noopener noreferrer">接入指南 ↗</a>
+ </div>
+</aside>
+<div class="providerRow">
+<label>配置名称<input name="label" required placeholder="例如：个人账号"></label>
+<label>协议<select name="protocol"></select></label>
+</div>
+<label>API 基础地址<input name="base_url" type="url" required></label>
+<small id="providerNote"></small>
 <label>API Key<input name="api_key" type="password" required autocomplete="off"></label>
 <div class="bar"><button type="button" id="fetchModels">读取模型列表</button><small id="catalogInfo" role="status"></small></div>
 <div id="catalog" hidden>
@@ -398,7 +427,7 @@
 <small>仅添加可信服务。密钥保存在服务器。</small>
 <div id="tuning"></div>
 <div id="problem" role="status"></div>
-<div class="bar"><button type="button" id="resetProfile">新建</button><button type="button" id="probe">连通测试</button><button class="primary" id="saveProfile">添加接口</button></div>
+<div class="bar"><button type="button" id="cancelProfile">取消</button><button type="button" id="probe">连通测试</button><button class="primary" id="saveProfile">添加模型</button></div>
 </form></dialog>
 <script src="locales.js"></script><script src="i18n.js"></script>
 <script src="app.js"></script><script src="notices.js"></script><script src="studio.js"></script><script src="chapters.js"></script><script src="sources.js"></script><script src="organize.js"></script><script src="bridges.js"></script><script src="history.js"></script><script src="references.js"></script><script src="writing.js"></script>

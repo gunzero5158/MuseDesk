@@ -1,13 +1,13 @@
 @echo off
-rem Seedance WebUI launcher for Windows.
+rem MuseDesk launcher for Windows.
 rem NOTE: keep this file pure ASCII with CRLF line endings, otherwise cmd.exe
 rem       on Chinese Windows (code page 936) will garble it.
 setlocal EnableExtensions
-title Seedance WebUI
+title MuseDesk
 cd /d "%~dp0"
 
 echo ================================================
-echo   Seedance WebUI
+echo   MuseDesk
 echo ================================================
 
 rem ---------- 1. find Python 3.10+ ----------
@@ -91,7 +91,7 @@ exit /b 1
 echo.
 echo [ERROR] Failed to create the virtual environment (.venv).
 echo   Try moving this folder to a short path without special characters,
-echo   e.g. D:\seedance-webui , then run start.bat again.
+echo   e.g. D:\MuseDesk , then run start.bat again.
 echo.
 pause
 exit /b 1
